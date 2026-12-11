@@ -407,10 +407,17 @@ try {
       challenge.score === "527" &&
       challenge.time === "4:38" &&
       challenge.moves === "154" &&
-      challenge.deal === "Deal DWLVHU · Draw 1" &&
+      challenge.deal.startsWith("Deal DWLVHU · Draw 1") &&
       challenge.title === "Can you beat 527?",
     JSON.stringify(challenge),
   );
+  // The fast pass rates the deal under the overlay, and the card fills it in late.
+  const rated = await page
+    .waitForFunction(() => /· ★[★☆]{2} (Easy|Medium|Hard)$/.test(document.getElementById("challenge-deal").textContent), null, {
+      timeout: 15000,
+    })
+    .then(() => true, () => false);
+  check("the challenge card says how hard the deal is", rated, await page.textContent("#challenge-deal"));
   await page.click("#start-btn");
   await page.waitForSelector("#start-overlay", { state: "detached" });
   check(
@@ -505,24 +512,22 @@ try {
     warned && (await page.evaluate(() => document.getElementById("toast").hidden)));
 
   // ---- showing a winning line ----
-  // The warning's offer: watch the solver win this deal from the start. Deal R is no
-  // use for that — it is dead from the first card, and the offer must say so rather
-  // than pretend — so the replay itself is run on a board that is dead *now* but whose
-  // deal can be won: deal R's position under deal X's seed (33), which the fast pass
-  // solves at once. parseGameState doesn't tie a board to its seed, so the save is
-  // legal; it is built by buying a ✦ stack (the one toolbar move) and dropping it.
-  await page.click("#btn-easy"); // back off: the warning returns, with its offer
-  const offered = await page
-    .waitForFunction(() => !document.getElementById("toast-action").hidden, null, { timeout: 15000 })
-    .then(() => true, () => false);
-  check("the dead-board warning offers to show a way to win", offered);
-  await page.click("#toast-action");
+  // The warning only claims the deal could have been won once a search of its opening
+  // has proved it, and only then offers to show how. Deal R is dead from the first
+  // card, so its warning has to say *that* — with no offer — rather than pretend. The
+  // replay itself is run on a board that is dead *now* but whose deal can be won: deal
+  // R's position under deal X's seed (33), which the fast pass solves at once.
+  // parseGameState doesn't tie a board to its seed, so the save is legal; it is built
+  // by buying a ✦ stack (the one toolbar move) and dropping it.
+  await page.click("#btn-easy"); // back off: the warning returns
   const verdictR = await page
-    .waitForFunction(() => document.getElementById("toast-text").textContent.includes("at all"), null, {
+    .waitForFunction(() => document.getElementById("toast-text").textContent.includes("not even from the start"), null, {
       timeout: 15000,
     })
     .then(() => true, () => false);
-  check("…and on a deal dead from the start, says so instead", verdictR, await page.textContent("#toast"));
+  check("on a deal dead from the start, the warning says so", verdictR, await page.textContent("#toast"));
+  check("…and offers no solution, having none",
+    await page.evaluate(() => document.getElementById("toast-action").hidden));
 
   await page.click("#btn-add-stack");
   const deadSave = await page.evaluate(() => localStorage.getItem("solitaire-game"));
@@ -539,9 +544,12 @@ try {
   await page.goto(`${base}?animate=off`, { waitUntil: "load" });
   await page.click("#start-btn");
   await page.waitForSelector("#start-overlay", { state: "detached" });
-  await page.waitForFunction(() => !document.getElementById("toast-action").hidden, null, {
-    timeout: 15000,
-  });
+  const offered = await page
+    .waitForFunction(() => !document.getElementById("toast-action").hidden, null, { timeout: 15000 })
+    .then(() => true, () => false);
+  check("on a deal that could have been won, the warning says so and offers to show how",
+    offered && (await page.textContent("#toast-text")).includes("could have been won"),
+    await page.textContent("#toast"));
   await page.click("#toast-action");
   check("showing a solution asks first — it abandons the game", await page.isVisible("#confirm-panel"));
   await page.click("#confirm-go");
@@ -560,6 +568,41 @@ try {
   check("Escape stops it and hands back the same deal, fresh",
     (await moves()) === "0" && /[?&]deal=X\b/.test(page.url()), `${await moves()} moves, ${page.url()}`);
   check("nothing it did was saved as the player's game",
+    await page.evaluate(() => localStorage.getItem("solitaire-game") === null));
+
+  // ---- going back to where it could still be won ----
+  // The same dead board, but with deal X's opening one undo behind it. Winnability only
+  // shrinks along a game, so the rewind search names that position: "undo your last
+  // move", and a button that does it. The opening is captured as the undo snapshot a
+  // first move leaves behind — buying a ✦ stack, the one toolbar move.
+  await page.click("#btn-add-stack");
+  const opening = await page.evaluate(() => JSON.parse(localStorage.getItem("solitaire-game")).state.history[0]);
+  await page.goto(`${base}?animate=off`, { waitUntil: "load" }); // behind the overlay: no save on leaving
+  await page.evaluate(([raw, snap]) => {
+    const saved = JSON.parse(raw);
+    saved.state.seed = 33;
+    saved.state.spares = [];
+    saved.state.history = [snap];
+    localStorage.setItem("solitaire-game", JSON.stringify(saved));
+  }, [deadSave, opening]);
+  await page.goto(`${base}?animate=off`, { waitUntil: "load" });
+  await page.click("#start-btn");
+  await page.waitForSelector("#start-overlay", { state: "detached" });
+  const back = await page
+    .waitForFunction(() => document.getElementById("toast-action").textContent === "↶ Undo 1", null, { timeout: 15000 })
+    .then(() => true, () => false);
+  check("a dead board says how far back it could still be won, and offers to go there",
+    back && (await page.textContent("#toast-text")).includes("undo your last move and it can still be won"),
+    await page.textContent("#toast"));
+  check("…alongside the replay, when the deal could have been won",
+    (await page.textContent("#toast-action-2")) === "▶ See how" && (await page.isVisible("#toast-action-2")));
+  await page.click("#toast-action");
+  await page.waitForTimeout(300);
+  check("going back undoes to that position and says it can be won",
+    (await moves()) === "0" && (await page.textContent("#toast-text")).startsWith("↶ Back 1 move"),
+    `${await moves()} moves; ${await page.textContent("#toast")}`);
+  check("…and Redo can walk forward again", !(await disabled("#btn-redo")));
+  check("back at the deal, there's no game in progress left to resume",
     await page.evaluate(() => localStorage.getItem("solitaire-game") === null));
 
   // ---- Vegas ----
@@ -621,6 +664,11 @@ try {
   ).catch(() => {});
   check("undo during auto-complete doesn't strand the sweep",
     await page.isVisible("#win-panel"));
+  // Seed 7's opening takes the fast pass ~63k nodes for a 559-move line: real
+  // backtracking, settled quickly — medium.
+  check("the win panel says how hard the deal was",
+    (await page.textContent("#win-difficulty")) === "★★☆ Medium deal" && (await page.isVisible("#win-difficulty")),
+    await page.textContent("#win-difficulty"));
 
   // ---- offline ----
   // The worker registering is the load-bearing bit: register() rejects silently in the

@@ -6,7 +6,7 @@
 
 import "./styles.css";
 import { Card } from "./cards";
-import { DrawCount, Game, GameState, MAX_SPARES, PileId } from "./game";
+import { DrawCount, Game, MAX_SPARES, PileId } from "./game";
 import { computeLayout, Layout } from "./layout";
 import { Animator, Celebration, Easings } from "./animation";
 import { CursorView, Renderer } from "./render";
@@ -75,6 +75,9 @@ import {
 } from "./cursor";
 import { Command, keyCommand } from "./keyboard";
 import { DeadCheck } from "./deadCheck";
+import { Deal, OpeningCheck } from "./openingCheck";
+import { RewindCheck, RewindResponse } from "./rewind";
+import { Difficulty, rateDeal } from "./difficulty";
 import { Replay } from "./replay";
 import { ConfirmDialog } from "./confirmDialog";
 import { ARCHIVE_WINDOW, StatsDialog } from "./statsDialog";
@@ -250,7 +253,11 @@ const el = {
   daily: document.getElementById("btn-daily") as HTMLButtonElement,
   toast: document.getElementById("toast") as HTMLElement,
   toastText: document.getElementById("toast-text") as HTMLElement,
-  toastAction: document.getElementById("toast-action") as HTMLButtonElement,
+  toastActions: document.getElementById("toast-actions") as HTMLElement,
+  toastButtons: [
+    document.getElementById("toast-action") as HTMLButtonElement,
+    document.getElementById("toast-action-2") as HTMLButtonElement,
+  ],
 };
 
 const prefs = new Preferences({
@@ -434,6 +441,7 @@ function startCelebration(): void {
         // Which day's board this is — today's, an archived one, or not a daily at all.
         // Only today's extends the streak; an archived win just ticks that day off.
         daily: dailyOfCurrentGame(),
+        difficulty: currentDifficulty(),
       });
   if (!demoGame) {
     if (game.vegas) recordVegas(game.vegasDollars());
@@ -502,12 +510,14 @@ function showWinPanel(): void {
     record: winRecord?.isRecord ?? false,
     best: winRecord ? winRecord.stats.bestScore : game.score,
     dailyStreak: daily?.streak ?? 0,
+    difficulty: currentDifficulty(),
     vegas: game.vegas && !demoGame ? { game: game.vegasDollars(), bank: loadStats().vegasBank } : null,
     shareText: shareText({
       ...result,
       url: shareUrl(location.href, dealLink(), result),
       code: encodeSeed(game.seed),
       daily,
+      difficulty: currentDifficulty(),
     }),
   });
 }
@@ -560,10 +570,13 @@ function elapsedNow(): number {
 }
 
 /** Autosave. The save exists exactly while there is an in-progress game worth
- *  coming back to, so New Game and winning clear it simply by falling through here. */
+ *  coming back to, so New Game and winning clear it simply by falling through here.
+ *  Undone all the way back to the deal — by hand or by ↶ — is no game in progress
+ *  either: the save goes, or a reload would resume the position that was undone. */
 function persist(): void {
-  if (!started || demoGame || game.moves === 0 || game.isWon() || celebration.active) return;
-  saveGame(game.serialize(), elapsedNow());
+  if (!started || demoGame || game.isWon() || celebration.active) return;
+  if (game.moves === 0) clearGame();
+  else saveGame(game.serialize(), elapsedNow());
 }
 
 function onChange(): void {
@@ -638,8 +651,7 @@ function gameAtStake(): boolean {
 /** Every way of throwing away a game the player asked for goes through here, named for
  *  what the confirm button will do. It sits at each action's entry and not in
  *  `beginGame`, which also serves the win panel, the resume card and Esc out of a
- *  replay — and which 🎲 and "Show a solution" only reach after a search, too late to
- *  put a question up. */
+ *  replay — and which 🎲 only reaches after a search, too late to put a question up. */
 function confirmAbandon(action: string, run: () => void): void {
   if (!gameAtStake()) {
     run();
@@ -859,28 +871,46 @@ function addTempStack(): void {
 
 let toastTimer = 0;
 
-/** Something the toast's line offers to do. One at most: the toast is a message with
- *  a way forward, not a menu. */
+/** Something the toast's line offers to do. Two at most — the dead board's "go back
+ *  to where it could be won" and "watch it won" — so it stays a message with a way
+ *  forward, not a menu. */
 interface ToastAction {
   label: string;
   run: () => void;
 }
-let toastRun: (() => void) | null = null;
+const toastRuns: ((() => void) | null)[] = [null, null];
 
-function setToast(message: string, action?: ToastAction): void {
-  el.toastText.textContent = message;
-  el.toastAction.hidden = !action;
-  el.toastAction.textContent = action?.label ?? "";
-  toastRun = action?.run ?? null;
+/** A line for the toast. `more` is the part a phone can do without — the list of
+ *  rescues, mostly — hidden by CSS on narrow screens, where the full message wrapped
+ *  to five lines over the cards. It is still in the text, and still spoken. */
+type ToastMessage = string | { head: string; more: string };
+
+const toastPlain = (m: ToastMessage): string => (typeof m === "string" ? m : `${m.head} ${m.more}`);
+
+function setToast(message: ToastMessage, actions: ToastAction[] = []): void {
+  if (typeof message === "string") {
+    el.toastText.textContent = message;
+  } else {
+    const more = document.createElement("span");
+    more.className = "toast-more";
+    more.textContent = ` ${message.more}`;
+    el.toastText.replaceChildren(message.head, more);
+  }
+  el.toastActions.hidden = actions.length === 0;
+  el.toastButtons.forEach((btn, i) => {
+    btn.hidden = !actions[i];
+    btn.textContent = actions[i]?.label ?? "";
+    toastRuns[i] = actions[i]?.run ?? null;
+  });
   el.toast.hidden = false;
 }
 
 /** A short-lived line over the board, also spoken. Used for answers that have nowhere
  *  permanent to live — the solver's verdicts, mostly. */
-function showToast(message: string, ms = 6000, action?: ToastAction): void {
+function showToast(message: ToastMessage, ms = 6000, actions: ToastAction[] = []): void {
   window.clearTimeout(toastTimer);
-  setToast(message, action);
-  announce(message);
+  setToast(message, actions);
+  announce(toastPlain(message));
   toastTimer = window.setTimeout(settleToast, ms);
 }
 
@@ -889,10 +919,11 @@ function showToast(message: string, ms = 6000, action?: ToastAction): void {
 function settleToast(): void {
   toastTimer = 0;
   if (deadCheck.warned) {
-    setToast(DEAD_BOARD, SHOW_SOLUTION);
+    const [message, actions] = deadBoardToast();
+    setToast(message, actions);
   } else {
     el.toast.hidden = true;
-    toastRun = null;
+    toastRuns.fill(null);
   }
 }
 
@@ -920,6 +951,7 @@ function hintView(): GameMove | null {
 function bumpBoard(): void {
   boardVersion++;
   checkDead();
+  rateOpening(); // a no-op unless this is a deal not yet looked at
 }
 
 // ---- The dead-board warning ------------------------------------------------
@@ -948,13 +980,129 @@ const deadCheck = new DeadCheck({
   current: () =>
     started ? { version: boardVersion, state: game.serialize(), won: game.isWon() } : null,
   onWarn: (dead) => {
+    if (dead) askHowDead();
     // A timed line has the toast for now; `settleToast` picks the warning up (or takes
     // it down) when that line is done.
     if (toastTimer !== 0) return;
     settleToast();
-    if (dead) announce(DEAD_BOARD);
+    if (dead) announceDead();
   },
 });
+
+/** Speak the warning, but not the same words twice: it is refined in place as the
+ *  opening and rewind answers arrive, and each would otherwise repeat the lot. */
+let spokenDead = "";
+function announceDead(): void {
+  const text = toastPlain(deadBoardToast()[0]);
+  if (text === spokenDead) return;
+  spokenDead = text;
+  announce(text);
+}
+
+/** A refinement of the warning arrived: show it, if the warning has the toast. */
+function refreshDeadToast(): void {
+  if (!deadCheck.warned || toastTimer !== 0) return;
+  settleToast();
+  announceDead();
+}
+
+/** The two follow-up questions a dead board raises: could the deal have been won at
+ *  all, and how far back could this game still have been? */
+function askHowDead(): void {
+  checkOpening(true);
+  checkRewind();
+}
+
+// ---- Could the deal have been won? -----------------------------------------
+// The fast pass as each deal arrives (its difficulty rating), the deep one once a board
+// goes dead — on a worker of its own, so a deep search can't hold up the next dead check
+// or 💡. The bookkeeping is openingCheck.ts's.
+
+let openingWorker: Worker | null = null;
+
+const openingCheck = new OpeningCheck({
+  ask: (request, onAnswer, onFail) => {
+    openingWorker ??= new Worker(new URL("./solver.worker.ts", import.meta.url), {
+      type: "module",
+    });
+    openingWorker.onmessage = (e: MessageEvent<SolveResponse>) => onAnswer(e.data);
+    openingWorker.onerror = () => {
+      openingWorker = null;
+      onFail();
+    };
+    openingWorker.postMessage(request);
+  },
+  onVerdict: () => {
+    // The warning, if it's up and has the toast, now knows which kind of dead it is.
+    refreshDeadToast();
+    showChallengeBoard(); // the challenge card names the deal's difficulty once known
+  },
+});
+
+function currentDeal(): Deal {
+  return { seed: game.seed, drawCount: game.drawCount };
+}
+
+/** Start finding out about this deal's opening, unless it's known: the fast pass, or
+ *  with `deep`, as far as the deep one goes. */
+function checkOpening(deep = false): void {
+  // The opening position, under the rules the solver models.
+  const opening = new Game(game.drawCount, game.seed).serialize();
+  if (canAnalyse(opening)) openingCheck.check(currentDeal(), opening, deep);
+}
+
+/** The fast pass for a deal not yet looked at. Cheap to call on every bump: the
+ *  common case is one comparison. */
+function rateOpening(): void {
+  if (!openingCheck.verdict(currentDeal())) checkOpening();
+}
+
+/** How hard this deal is, once its opening has been searched. Not under Vegas: the
+ *  search recycles freely, so it rated a different game from the one being played. */
+function currentDifficulty(): Difficulty | null {
+  if (game.vegas) return null;
+  const v = openingCheck.verdict(currentDeal());
+  return v ? rateDeal(v) : null;
+}
+
+// ---- How far back could it still be won? ------------------------------------
+// Asked once the board goes dead: a binary search over the undo history, on a worker
+// of its own. Why that's sound, and the bookkeeping, are rewind.ts's.
+
+let rewindWorker: Worker | null = null;
+
+const rewindCheck = new RewindCheck({
+  ask: (request, onAnswer, onFail) => {
+    rewindWorker ??= new Worker(new URL("./solver.worker.ts", import.meta.url), {
+      type: "module",
+    });
+    rewindWorker.onmessage = (e: MessageEvent<RewindResponse>) => onAnswer(e.data);
+    rewindWorker.onerror = () => {
+      rewindWorker = null;
+      onFail();
+    };
+    rewindWorker.postMessage(request);
+  },
+  version: () => boardVersion,
+  onAnswer: refreshDeadToast,
+});
+
+function checkRewind(): void {
+  // A deal dead from the start is dead at every step back: nothing to find.
+  if (openingCheck.verdict(currentDeal())?.outcome === "unwinnable") return;
+  rewindCheck.check(boardVersion, game.pastPositions());
+}
+
+/** ↶: undo straight back to the nearest position the solver proved winnable. Each step
+ *  is an ordinary undo — same penalty, and Redo walks forward again. */
+function rewindToWinnable(): void {
+  if (boardBusy() || input.drag) return;
+  const n = rewindCheck.answer(boardVersion);
+  if (!n) return;
+  for (let i = 0; i < n; i++) game.undo();
+  afterTimeTravel();
+  showToast(`↶ Back ${n} ${n === 1 ? "move" : "moves"} — it can still be won from here. 💡 shows a move.`);
+}
 
 function checkDead(): void {
   deadCheck.check();
@@ -967,17 +1115,50 @@ function getSolverWorker(): Worker {
   return solverWorker;
 }
 
-/** Every way out of a dead position that isn't just playing on. Undo first, as the one
- *  that costs nothing; Easy and a ✦ stack change the game, New Game abandons it. */
-const RESCUES = "undo, turn on Easy mode, add a ✦ stack, or start a new game.";
+/** The ways out of a dead position other than going back: Easy and a ✦ stack change
+ *  the game, New Game abandons it. The part of each warning a phone leaves off. */
+const RESCUES = "Undo, turn on Easy mode, add a ✦ stack, or start a new game.";
+const OTHER_RESCUES = "Turn on Easy mode, add a ✦ stack, or start a new game.";
 
-/** The dead-board warning. There is no "can this still be won?" button behind it any
- *  more: the warning already arrives unasked whenever the answer is no, and 💡 runs the
- *  same escalated search on demand — on a dead board it says so too. */
-const DEAD_BOARD = `🪦 This deal can't be won from here — ${RESCUES}`;
+/** The dead-board warning, while it isn't known whether the deal could have been won
+ *  from the start — or the search couldn't tell. It claims only what's been proved. */
+const DEAD_BOARD: ToastMessage = { head: "🪦 This deal can't be won from here.", more: RESCUES };
 
-/** Offered alongside a dead board: watch the solver win this deal from the start. */
-const SHOW_SOLUTION: ToastAction = { label: "▶ Show a solution", run: () => showSolution() };
+/** …once the opening is proved winnable, and the line to show it is in hand. */
+const DEAD_BUT_WINNABLE: ToastMessage = {
+  head: "🪦 Lost from here, but this deal could have been won.",
+  more: RESCUES,
+};
+
+/** …once the opening is proved dead too. Undo can't help, so it isn't offered. */
+const NEVER_WINNABLE: ToastMessage = {
+  head: "🪦 This deal can't be won — not even from the start.",
+  more: OTHER_RESCUES,
+};
+
+/** …once a position in the undo history is proved winnable: say how far back. */
+function deadButBack(n: number): ToastMessage {
+  return {
+    head: `🪦 Lost from here — undo ${n === 1 ? "your last move" : `${n} moves`} and it can still be won.`,
+    more: `Or: ${OTHER_RESCUES.charAt(0).toLowerCase()}${OTHER_RESCUES.slice(1)}`,
+  };
+}
+
+/** Offered only beside a proved-winnable opening: watch the solver win it. */
+const SHOW_SOLUTION: ToastAction = { label: "▶ See how", run: () => showSolution() };
+
+/** The warning's line, and its offers, from what is known about the deal's opening and
+ *  about how far back this game could still have been won. */
+function deadBoardToast(): [ToastMessage, ToastAction[]] {
+  const opening = openingCheck.verdict(currentDeal());
+  if (opening?.outcome === "unwinnable") return [NEVER_WINNABLE, []];
+  const replayable = opening?.outcome === "solved" && opening.line ? [SHOW_SOLUTION] : [];
+  const back = rewindCheck.answer(boardVersion);
+  if (back) {
+    return [deadButBack(back), [{ label: `↶ Undo ${back}`, run: rewindToWinnable }, ...replayable]];
+  }
+  return replayable.length ? [DEAD_BUT_WINNABLE, replayable] : [DEAD_BOARD, []];
+}
 
 /** A hint is only ever a move off a line that actually wins, so the two answers that
  *  aren't `solved` have no move to offer and say so rather than falling back to a
@@ -985,7 +1166,7 @@ const SHOW_SOLUTION: ToastAction = { label: "▶ Show a solution", run: () => sh
  *  the whole point is that it can be trusted. */
 const NO_HINT: Record<Outcome, string> = {
   solved: "💡 It's winnable, but I couldn't point at the move.",
-  unwinnable: `🪦 No move from here leads to a win — ${RESCUES}`,
+  unwinnable: `🪦 No move from here leads to a win. ${RESCUES}`,
   unknown: "🤔 Couldn't find a winning line in time, so I've no move worth trusting.",
 };
 
@@ -1034,14 +1215,17 @@ function requestHint(): void {
       done("🤔 The board changed while I was looking — press 💡 again.");
       return;
     }
-    const message = hintMessage(e.data);
     if (e.data.outcome === "unwinnable") {
+      // The same news as the warning, so the same line: it knows whether the deal
+      // could have been won and how far back, and offers only what's been proved.
+      askHowDead();
       solverBusy = false;
       syncSolverButtons();
-      showToast(message, 9000, SHOW_SOLUTION);
+      const [message, actions] = deadBoardToast();
+      showToast(message, 9000, actions);
       return;
     }
-    done(message);
+    done(hintMessage(e.data));
   };
   worker.onerror = () => {
     // A worker that won't start shouldn't look like a verdict.
@@ -1143,10 +1327,11 @@ function hintMessage(r: SolveResponse): string {
 
 // ---- Showing a winning line -------------------------------------------------
 // The answer to a dead board that isn't "undo": watch the solver win this same deal
-// from the start. It solves the *opening* position, not this one — this one is dead,
-// which is why the offer was made. The board is re-dealt (so the game in progress is
-// abandoned, as Restart would), then the line is played out move by move through the
-// same paths a player's moves take. Nothing it does is recorded; see `demoGame`.
+// from the start. The line is the opening check's (openingCheck.ts): the offer only
+// appears once it has proved the deal winnable, so pressing it searches nothing. The
+// board is re-dealt (so the game in progress is abandoned, as Restart would), then the
+// line is played out move by move through the same paths a player's moves take.
+// Nothing it does is recorded; see `demoGame`.
 
 const replay = new Replay({
   step: (m) =>
@@ -1162,59 +1347,21 @@ const replay = new Replay({
 
 function showSolution(): void {
   if (solverBusy || celebration.active || input.drag) return;
-  // The opening position, under the rules the solver models.
-  const opening = new Game(game.drawCount, game.seed).serialize();
-  if (!canAnalyse(opening)) return;
-  confirmAbandon("Show a solution", () => findSolutionLine(opening));
+  // Offered only once the line is in hand, so there's nothing to search for here.
+  const line = openingCheck.verdict(currentDeal())?.line;
+  if (!line) return;
+  confirmAbandon("Show a solution", () => playSolution(line));
 }
 
-function findSolutionLine(opening: GameState): void {
-  solverBusy = true;
-  syncSolverButtons();
-  showToast("▶ Looking for a winning line from the deal…", 60_000);
-  const worker = getSolverWorker();
-  const done = (message: string): void => {
-    solverBusy = false;
-    syncSolverButtons();
-    showToast(message);
-  };
-  const seed = game.seed;
-  worker.onmessage = (e: MessageEvent<SolveResponse>) => {
-    if (game.seed !== seed) {
-      done("🤔 The deal changed while I was looking.");
-      return;
-    }
-    const { outcome, line } = e.data;
-    if (outcome !== "solved" || !line) {
-      done(
-        outcome === "unwinnable"
-          ? "🪦 Not even from the start — this deal can't be won at all."
-          : "🤔 Couldn't find a winning line for this deal in time.",
-      );
-      return;
-    }
-    solverBusy = false;
-    syncSolverButtons();
-    beginGame(() => {
-      game.vegas = false; // the line was found under the rules the solver models
-      game.restartDeal();
-    });
-    demoGame = true;
-    replay.start(line);
-    updateStats();
-    showToast(`▶ Playing a ${line.length}-move win — press Esc to stop.`, 86_400_000);
-  };
-  worker.onerror = () => {
-    solverWorker = null;
-    done("🤔 Couldn't run the search.");
-  };
-  const request: SolveRequest = {
-    state: opening,
-    maxNodes: 200_000,
-    escalateNodes: 2_000_000,
-    wantLine: true,
-  };
-  worker.postMessage(request);
+function playSolution(line: GameMove[]): void {
+  beginGame(() => {
+    game.vegas = false; // the line was found under the rules the solver models
+    game.restartDeal();
+  });
+  demoGame = true;
+  replay.start(line);
+  updateStats();
+  showToast(`▶ Playing a ${line.length}-move win — press Esc to stop.`, 86_400_000);
 }
 
 /** Esc during a replay: stop watching and get the deal back, fresh, to play. */
@@ -1421,7 +1568,7 @@ el.restart.addEventListener("click", askRestart);
 el.hint.addEventListener("click", requestHint);
 el.winnable.addEventListener("click", newWinnableGame);
 el.daily.addEventListener("click", playDaily);
-el.toastAction.addEventListener("click", () => toastRun?.());
+el.toastButtons.forEach((btn, i) => btn.addEventListener("click", () => toastRuns[i]?.()));
 el.easy.addEventListener("click", toggleEasy);
 el.addStack.addEventListener("click", addTempStack);
 el.home.addEventListener("click", sendAllHome);
@@ -1558,6 +1705,7 @@ showClock(formatClock(elapsedFrozen));
 syncDealUrl();
 syncDailyButton();
 updateStats();
+rateOpening(); // under the overlay, so a challenge card can say how hard the deal is
 
 // Keep the board hidden behind the start overlay so a dealt (or restored) game
 // doesn't show underneath it — a fresh game is revealed by the deal animation, a
@@ -1582,20 +1730,27 @@ const statsDialog = new StatsDialog({
 // audio until the first user gesture). Clicking unlocks audio, then deals.
 const startOverlay = new StartOverlay(dismissStartOverlay);
 
+/** The challenge card's line about the board. It is `game`'s, not the link's numbers:
+ *  the deal has already been laid out from `?deal=`, so what the card describes is what
+ *  pressing the button plays — including whether it is a daily, which comes from the
+ *  seed, and how hard it is, once the fast pass has looked (it fills in late). */
+function challengeBoardLine(): string {
+  return boardLine({
+    code: encodeSeed(game.seed),
+    drawCount: game.drawCount,
+    dailyKey: dailyDayForSeed(game.seed, todayKey()),
+    todayKey: todayKey(),
+    vegas: game.vegas,
+    difficulty: currentDifficulty(),
+  });
+}
+
+function showChallengeBoard(): void {
+  if (challenge && !started) startOverlay.setBoard(challengeBoardLine());
+}
+
 if (challenge) {
-  // The board it names is `game`'s, not the link's numbers: the deal has already been
-  // laid out from `?deal=`, so what the card describes is what pressing the button
-  // plays — including whether it is a daily, which comes from the seed.
-  startOverlay.showChallenge(
-    challenge,
-    boardLine({
-      code: encodeSeed(game.seed),
-      drawCount: game.drawCount,
-      dailyKey: dailyDayForSeed(game.seed, todayKey()),
-      todayKey: todayKey(),
-      vegas: game.vegas,
-    }),
-  );
+  startOverlay.showChallenge(challenge, challengeBoardLine());
   // Filed straight away, so the score stays listed in the stats dialog after the
   // start screen has gone — whether or not the challenge is taken up now. A resumed
   // board isn't the one the link named unless the seeds match, hence the link's rules.

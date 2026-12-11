@@ -160,7 +160,27 @@ describe("with working storage", () => {
       dailyWonDays: [],
       vegasBank: 0,
       vegasGames: 0,
+      winsEasy: 0,
+      winsMedium: 0,
+      winsHard: 0,
     });
+  });
+
+  it("counts wins by difficulty, only when the deal was rated", () => {
+    store.recordGameStart();
+    store.recordWin({ score: 500, elapsedMs: 60_000, moves: 100, difficulty: "hard" });
+    store.recordGameStart();
+    store.recordWin({ score: 500, elapsedMs: 60_000, moves: 100, difficulty: "easy" });
+    store.recordGameStart();
+    store.recordWin({ score: 500, elapsedMs: 60_000, moves: 100 });
+    const s = store.loadStats();
+    expect([s.won, s.winsEasy, s.winsMedium, s.winsHard]).toEqual([3, 1, 0, 1]);
+  });
+
+  it("clamps a hand-edited difficulty count to the wins there are", () => {
+    mem.setItem("solitaire-stats", JSON.stringify({ v: 1, played: 2, won: 2, winsHard: 9, winsEasy: -1 }));
+    const s = store.loadStats();
+    expect([s.won, s.winsHard, s.winsEasy]).toEqual([2, 2, 0]);
   });
 
   /** One whole game, from first move to win. */

@@ -41,6 +41,11 @@ export class StartOverlay {
     this.startNew.hidden = false; // declining the challenge is a normal thing to want
   }
 
+  /** The board line, again: its difficulty arrives after the card is up. */
+  setBoard(board: string): void {
+    byId("challenge-deal").textContent = board;
+  }
+
   /** Resume wins the button over a challenge when both apply — the board is already on
    *  the go, and dealing it again would bin the progress. A challenge card stays up: it
    *  is still the score to beat. */

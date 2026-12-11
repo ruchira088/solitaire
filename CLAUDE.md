@@ -59,7 +59,8 @@ gate CI ahead of every deploy (the `build-and-typecheck` job).
 
 - **Vitest covers the pure modules only**: `game`, `cards`, `rng`, `layout`, `storage`,
   `share`, `statsView`, `cursor`, `solver`, `theme`, `challenges`, `keyboard`,
-  `deadCheck`, `replay`, and `tooltip.ts`'s `parseTip`. Canvas/DOM modules aren't
+  `deadCheck`, `openingCheck`, `rewind`, `difficulty`, `replay`, and `tooltip.ts`'s
+  `parseTip`. Canvas/DOM modules aren't
   mocked — that only buys assertions about the mock.
 - **`npm run smoke` covers the rest**, against the *built* bundle in real Chrome, every
   assertion through the DOM and every action through a toolbar button or key. Its
@@ -106,6 +107,9 @@ logic, rendering, animation, and input kept cleanly separated.
 | `src/solver.ts` | Can this position be won? Iterative DFS; `toGameLine` for replays — **pure** |
 | `src/solver.worker.ts` | Runs the solver off the main thread |
 | `src/deadCheck.ts` | The dead-board warning's bookkeeping, behind an injected `ask` |
+| `src/openingCheck.ts` | The deal's opening, searched fast at every deal (the rating) and deep once dead (could it have been won?). One cached verdict and line per deal |
+| `src/rewind.ts` | How many undos back the game could still be won: a binary search over the history — **pure** |
+| `src/difficulty.ts` | A deal's ★ rating from the solver's effort on its opening — **pure** |
 | `src/replay.ts` | Paces a winning line out on the board |
 
 ### Key design invariants
@@ -179,7 +183,15 @@ logic, rendering, animation, and input kept cleanly separated.
 - **A hint is the first move of a line that wins, or it is nothing.**
 - **A winnable deal is screened, not generated**, at the current draw count, and never
   under Vegas.
-- **"Show a solution" replays a line from the *deal*, and nothing it does counts**
+- **"Could have been won" is a claim too**: the dead-board warning says it, and offers
+  ▶ See how, only once `OpeningCheck` has solved the deal's *opening* and holds the line;
+  proved dead says "not even from the start"; otherwise the plain warning.
+- **"Undo N moves" is a binary search, sound because winnability only shrinks along a
+  game**; only a `solved` probe counts, and ↶ is N ordinary undos. On its own worker.
+- **Difficulty is the fast pass's effort on the opening** — never waits for the deep
+  pass, makes no winnability claim, not under Vegas. Thresholds were measured; re-measure
+  before moving them.
+- **"Show a solution" replays that cached line from the *deal*, and nothing it does counts**
   (`demoGame`: no start, save, win, Vegas settlement or challenge mark; no auto-complete
   sweep under it). Escape re-deals the same board fresh.
 
@@ -241,10 +253,12 @@ All through `src/storage.ts`, best-effort.
 - **The game in progress** (`solitaire-game`, schema-versioned `SCHEMA`): validated by
   `parseGameState`, rejected saves dropped; history capped at `PERSISTED_HISTORY` (40)
   and held to the same `parseBoardState`; optional fields (`history`, `vegas`,
-  `recycles`) need no bump. The save exists exactly while there's a game in progress.
+  `recycles`) need no bump. The save exists exactly while there's a game in progress —
+  undone back to zero moves, it's cleared.
 - **Lifetime stats** (`solitaire-stats`, `STATS_SCHEMA` only for changes of *meaning*):
   a deal is *played* from its first move; `pending` persists across sessions; every
   field is sanitised on read; the daily streak is read through `currentDailyStreak`.
+  Wins per difficulty (`winsEasy`/`Medium`/`Hard`) are additive and count rated deals only.
 - **Challenges received** (`solitaire-challenges`), newest 20; Reset stats clears them.
 
 → [persistence](docs/decisions/persistence.md), [daily and stats](docs/decisions/daily-and-stats.md)

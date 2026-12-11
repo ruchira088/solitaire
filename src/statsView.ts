@@ -4,6 +4,7 @@
 // turns these rows into elements.
 
 import { currentDailyStreak, Stats } from "./storage";
+import { difficultyLabel } from "./difficulty";
 
 /** Durations for the stats list: minutes and seconds up to an hour, then hours and
  *  minutes, since a lifetime total runs long. A zero means *never*, which is why it
@@ -57,6 +58,19 @@ export function statGroups(s: Stats, today: string): StatGroup[] {
         ["Dailies won", String(s.dailyWins)],
       ],
     },
+    // Only once a rated deal has been won, for the same reason as Vegas below.
+    ...(s.winsEasy + s.winsMedium + s.winsHard > 0
+      ? [
+          {
+            title: "Wins by difficulty",
+            rows: [
+              [difficultyLabel("easy"), String(s.winsEasy)],
+              [difficultyLabel("medium"), String(s.winsMedium)],
+              [difficultyLabel("hard"), String(s.winsHard)],
+            ] as [string, string][],
+          },
+        ]
+      : []),
     // Only once there's something in it: most players never turn Vegas on, and an
     // empty bank is a row of noise for them.
     ...(s.vegasGames > 0

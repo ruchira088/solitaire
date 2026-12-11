@@ -94,8 +94,10 @@ The game in progress (`solitaire-game`) so a refresh resumes the same board:
   checks — and anything it rejects is dropped so a fresh deal takes over silently.
 - The envelope is schema-versioned (`v`). Bump `SCHEMA` in `storage.ts` when the
   meaning of `GameState` changes; old saves are discarded, never migrated.
-- The save exists exactly while there's an in-progress game: `persist()` no-ops
-  before the first move and once won, so New Game and winning clear it.
+- The save exists exactly while there's an in-progress game: `persist()` clears it
+  at zero moves and no-ops once won, so New Game and winning clear it — and so does
+  undoing back to the deal, by hand or by ↶ (it used to no-op there, leaving the
+  undone position to resume on reload).
 - **Undo/redo history rides along in the save**, capped at `PERSISTED_HISTORY` (40)
   rather than the in-memory `MAX_HISTORY` (200): the save is rewritten on every move,
   so the whole stack would be ~60 KB of JSON per move to buy depth nobody reaches

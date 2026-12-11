@@ -96,14 +96,55 @@
   is a ceiling for when something has gone wrong, and a search that comes up empty
   leaves the board alone rather than costing the player the game they were in.
 
+- **The warning says whether the deal could have been won, and only a proof lets it.**
+  "Can't be won from here" is about the position; whether the *deal* was ever winnable
+  is a separate question, and the first version of this offer blurred them: a
+  "▶ Show a solution" button under "this deal can't be won" read as a contradiction,
+  and on a deal dead from the first card it searched only after the click to say
+  "not even from the start". So `OpeningCheck` searches the *opening* position on a
+  worker of its own, under the rules the solver models, and caches the verdict per deal
+  (seed *and* draw count), since it depends on nothing else. It asks at two strengths:
+  the fast pass (200k) as soon as a deal is on the table — that is the difficulty
+  rating below — and the deep one (2M) only when the board goes dead (or 💡 finds it
+  so) and the fast pass shrugged. The warning then reads: `unwinnable` → "not even
+  from the start", with undo dropped from the rescues because it can't help; a
+  rewind found (below) → "undo N moves and it can still be won"; `solved` with a line
+  → "Lost from here, but this deal could have been won"; anything else, or still
+  searching → the plain warning, which claims only the position. **▶ See how** rides
+  along whenever the opening is `solved` with a line; `solved` whose line `toGameLine`
+  refuses is still a rating, but no claim. Bookkeeping in `openingCheck.ts`.
+
+- **"Undo N moves" is found by binary search, because winnability only shrinks.**
+  From any earlier position the player could replay their own moves to reach a later
+  one, so a winnable later position makes every earlier one winnable: the dead
+  positions are always the latest stretch of the undo history. `nearestWinnable`
+  (rewind.ts) finds where that stretch starts in ~8 fast-pass probes of up to 200
+  positions, in one worker message (`RewindRequest`), on a fourth worker so it can't
+  hold up the dead check, 💡 or the opening search. Only `solved` counts — `unknown` is
+  "not proved" — so the answer may sit further back than the true boundary but is
+  always a position the solver has won from. `RewindCheck` keeps it per board version.
+  **↶ Undo N** is N ordinary undos (penalty and Redo included) through
+  `afterTimeTravel`. History is 200 deep in memory but 40 after a reload, so a resumed
+  game may find nothing in reach; a deal proved dead from the start isn't searched.
+
+- **Difficulty is the solver's effort on the opening, fast pass only.** Easy: solved
+  in ≤ 2 nodes per move of the line (the search barely strayed); medium: solved within
+  the fast pass; hard: the fast pass couldn't settle it, or only the deep one did;
+  proved dead: no rating. Over 300 deals each it splits 47/14/39% at Draw 1 and
+  16/30/46% at Draw 3 (1% and 7% proved dead). A third of deals are `unknown` even at
+  2M nodes and ~2.5s, so the rating deliberately doesn't wait for the deep pass —
+  "hard" is an honest reading of "the solver couldn't crack it quickly", and the rating
+  makes no claim about winnability. Not under Vegas (the search recycles freely, so it
+  rated a different game). Shown on the challenge card (late: it fills in when the
+  fast pass answers), the win panel and the shared text, and counted per tier in the
+  stats. `difficulty.ts`, tested.
+
 - **"Show a solution" replays a line from the *deal*, and nothing it does counts.** The
-  dead-board warning (and 💡's dead answer) offers it through the toast's one action
-  button. It solves the *opening* position — this one is dead, which is why the offer
-  was made — under the rules the solver models (so `game.vegas` is forced off for the
-  replay), asks the worker for the whole line with `wantLine` (the one asker that reads
-  past `moves[0]`; `toGameLine` walks it through a real `Game` and returns null rather
-  than a line the rules refuse), re-deals through `beginGame` (abandoning the game in
-  progress, as Restart would) and hands the line to `Replay`. `Replay` only paces: it
+  offer exists only beside a `solved` opening verdict, and that verdict carries the line
+  (`wantLine`, the one asker that reads past `moves[0]`), so pressing it searches
+  nothing: it confirms the abandon, re-deals through `beginGame` (with `game.vegas`
+  forced off — the line was found under the solver's rules) and hands the line to
+  `Replay`. `Replay` only paces: it
   waits on `settled` rather than a fixed delay, so no move is ever made under a flight
   still landing. Each move goes through `playMove` / `input.drawStock`, the paths a
   player's take.

@@ -293,7 +293,9 @@ The goal is to build all four foundations up from Ace to King, one per suit.
 | **Undo / redo** | The **Undo** / **Redo** buttons, or `Ctrl/Cmd + Z` and `Ctrl/Cmd + Shift + Z` (`Ctrl + Y` also redoes). |
 | **Play from the keyboard** | Arrow keys move the cursor, `Space` picks up and drops, `Shift` + `↑`/`↓` changes how many cards you take, `F` sends one home, `1`–`7` jump to a column, `Esc` puts the cards back down. |
 | **Dead-board warning** | Nothing to press: a position the solver proves can't be won shows a 🪦 warning on its own, and it stays until an undo, Easy mode, a ✦ stack or a new deal changes the position. |
-| **Watch a solution** | The warning's **▶ Show a solution** button re-deals the board and has the solver play a winning line out. `Esc` stops it and gives you the same deal to play. If the deal can't be won even from the start, it says so. |
+| **Go back to winnable** | When the board is dead, the solver also works out how far back the game could still have been won. If it finds a spot, the warning says "undo 6 moves and it can still be won", and its **↶ Undo 6** button takes you there in one go. |
+| **Deal difficulty** | Each deal is rated ★☆☆ Easy, ★★☆ Medium or ★★★ Hard by how hard the solver had to work on it. The rating shows on a challenge link's card, in the win dialog and in your shared result, and **📊** counts your wins per tier. |
+| **Watch a solution** | Once the board is dead, the solver also checks the deal from the start. If it could have been won, the warning says so and its **▶ See how** button re-deals the board and plays that winning line out; `Esc` stops it and gives you the same deal to play. If the deal was never winnable, the warning says that instead. |
 | **Vegas rules** | **💵 Vegas** in the **📊** dialog, or `V`. $52 a deal, $5 a card home; one pass through the stock at Draw 1, three at Draw 3. |
 | **Ask for a hint** | **💡** (or `H`) rings the cards to move and points an arrow at where they go — the opening move of a line that actually wins. If there isn't one, it says so rather than guessing, and it searches harder than the automatic warning when the quick pass can't tell. |
 | **Start a winnable deal** | **🎲** (or `W`) shuffles until it finds a board proved winnable under your current draw mode. |
@@ -375,6 +377,9 @@ src/
   solver.ts      can this position be won? depth-first search (pure)
   solver.worker.ts  runs the solver off the main thread
   deadCheck.ts   the dead-board warning: when to ask, which answers to believe
+  openingCheck.ts  what the solver knows about a deal's opening: rating + could-have-won line
+  rewind.ts      how many undos back the game could still be won (binary search)
+  difficulty.ts  a deal's ★ rating from the solver's effort (pure)
   replay.ts      paces a winning line out on the board, move by move
   challenges.ts  the challenge links you've opened, and whether you've beaten them (pure)
   preferences.ts theme, sound, toolbar fold and rail side: buttons + saved values

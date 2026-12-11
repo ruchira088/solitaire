@@ -7,6 +7,8 @@
 // what survives being pasted into a chat window, and the link is the part that has to
 // still be there when it does.
 
+import { Difficulty, difficultyLabel } from "./difficulty";
+
 /** m:ss, the same clock the toolbar shows. Lives here rather than in main.ts so the
  *  shared text and the on-screen timer can't drift into disagreeing. */
 export function formatClock(ms: number): string {
@@ -30,13 +32,16 @@ export interface WinSummary extends SharedResult {
   daily?: { key: string; streak: number };
   /** The deal code, shown when this wasn't the daily so the line still names a board. */
   code: string;
+  /** How hard the deal was, when known (difficulty.ts). */
+  difficulty?: Difficulty | null;
 }
 
 /** A daily win leads with the date and carries the streak, since that is the part
  *  worth comparing with someone else who played the same board. Any other win names
  *  its deal code instead, which is the only thing that makes it reproducible. */
 export function shareText(win: WinSummary): string {
-  const title = win.daily ? `Solitaire · Daily ${win.daily.key}` : `Solitaire · Deal ${win.code}`;
+  const deal = win.daily ? `Solitaire · Daily ${win.daily.key}` : `Solitaire · Deal ${win.code}`;
+  const title = win.difficulty ? `${deal} · ${difficultyLabel(win.difficulty)}` : deal;
   const streak = win.daily && win.daily.streak > 0 ? `  🔥${win.daily.streak}` : "";
   return `${title}\n${resultLine(win)}${streak}\n${win.url}`;
 }
@@ -86,6 +91,8 @@ export interface ChallengeBoard {
   todayKey?: string;
   /** Vegas's limited passes make it a different game again, so it is named too. */
   vegas?: boolean;
+  /** How hard the deal is, once the solver has looked (difficulty.ts). */
+  difficulty?: Difficulty | null;
 }
 
 /** Which board the challenge is on. The draw mode is part of it: the same cards under
@@ -96,7 +103,8 @@ export function boardLine(b: ChallengeBoard): string {
       ? "Today's daily deal"
       : `Daily deal · ${b.dailyKey}`
     : `Deal ${b.code}`;
-  return `${deal} · Draw ${b.drawCount}${b.vegas ? " · Vegas" : ""}`;
+  const rated = b.difficulty ? ` · ${difficultyLabel(b.difficulty)}` : "";
+  return `${deal} · Draw ${b.drawCount}${b.vegas ? " · Vegas" : ""}${rated}`;
 }
 
 // ---- The links a board is shared by ----------------------------------------

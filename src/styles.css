@@ -616,6 +616,7 @@ body.chrome-hidden .chrome-toggle:focus-visible {
 }
 
 #win-daily,
+#win-difficulty,
 #win-vegas {
   margin: 0;
   font-size: 13px;
@@ -624,6 +625,7 @@ body.chrome-hidden .chrome-toggle:focus-visible {
 }
 
 #win-daily[hidden],
+#win-difficulty[hidden],
 #win-vegas[hidden] {
   display: none;
 }
@@ -711,24 +713,41 @@ body.chrome-hidden .chrome-toggle:focus-visible {
 #toast[hidden] {
   display: none;
 }
-/* The one way forward a message can offer (the dead board's "show a way to win it").
-   The toast itself passes pointer events through so it never blocks a card; the
-   button is the exception, and sits on its own line under the text. */
-#toast-action {
+/* The ways forward a message can offer — at most two, the dead board's "go back to
+   where it could be won" and "watch it won". The toast itself passes pointer events
+   through so it never blocks a card; the buttons are the exception, and sit in a row
+   on their own line under the text. */
+#toast-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+#toast-actions[hidden] {
+  display: none;
+}
+#toast-actions .btn {
   /* The toast is dark in every theme, so — like the two panels — it carries the dark
      button palette; the light theme's would be dark-on-dark here. */
   --text: #eafff3;
   --btn-bg-1: rgba(255, 255, 255, 0.16);
   --btn-bg-2: rgba(255, 255, 255, 0.05);
   --btn-border: rgba(255, 255, 255, 0.16);
-  display: block;
-  margin: 8px auto 0;
   padding: 6px 12px;
   font-size: 13px;
+  white-space: nowrap; /* a phone-narrow toast otherwise breaks "▶ See how" in two */
   pointer-events: auto;
 }
-#toast-action[hidden] {
+#toast-actions .btn[hidden] {
   display: none;
+}
+/* A phone keeps the headline and the buttons and drops the list of rescues: in full,
+   the dead-board warning wrapped to five lines over the cards at 390px. The words stay
+   in the DOM, so the live region still speaks them. */
+@media (max-width: 640px) {
+  .toast-more {
+    display: none;
+  }
 }
 @keyframes toast-in {
   from { opacity: 0; transform: translate(-50%, 8px); }

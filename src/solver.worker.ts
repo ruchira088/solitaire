@@ -5,6 +5,7 @@
 import { GameMove, solve, SolveResult, toGameLine, toGameMove } from "./solver";
 import { GameState } from "./game";
 import { Outcome } from "./solver";
+import { nearestWinnable, RewindRequest, RewindResponse } from "./rewind";
 
 export interface SolveRequest {
   state: GameState;
@@ -33,7 +34,16 @@ export interface SolveResponse {
   line?: GameMove[] | null;
 }
 
-self.addEventListener("message", (e: MessageEvent<SolveRequest>) => {
+self.addEventListener("message", (e: MessageEvent<SolveRequest | RewindRequest>) => {
+  if ("rewind" in e.data) {
+    // How far back the game could still be won: a handful of fast passes, binary
+    // searched over the undo history (rewind.ts says why that's sound).
+    const { rewind, maxNodes } = e.data;
+    const undos = nearestWinnable(rewind.length, (u) => solve(rewind[u - 1], { maxNodes }).outcome);
+    const response: RewindResponse = { undos };
+    self.postMessage(response);
+    return;
+  }
   const { state, maxNodes, escalateNodes, wantMove, wantLine } = e.data;
   let result: SolveResult = solve(state, { maxNodes });
   if (result.outcome === "unknown" && escalateNodes && escalateNodes > (maxNodes ?? 0)) {

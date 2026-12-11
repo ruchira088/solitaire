@@ -22,6 +22,9 @@ const stats = (over: Partial<Stats> = {}): Stats => ({
   dailyWonDays: [],
   vegasBank: 0,
   vegasGames: 0,
+  winsEasy: 0,
+  winsMedium: 0,
+  winsHard: 0,
   ...over,
 });
 
@@ -52,6 +55,13 @@ describe("fmtDuration", () => {
 describe("statGroups", () => {
   it("splits the lifetime record from the daily one", () => {
     expect(statGroups(stats(), "2026-09-01").map((g) => g.title)).toEqual(["Games", "Daily deal"]);
+  });
+
+  it("adds a difficulty group only once a rated deal has been won", () => {
+    expect(statGroups(stats(), "2026-08-20").map((g) => g.title)).not.toContain("Wins by difficulty");
+    const s = stats({ played: 3, won: 3, winsMedium: 2, winsHard: 1 });
+    expect(row(s, "2026-08-20", "Wins by difficulty", "★★☆ Medium")).toBe("2");
+    expect(row(s, "2026-08-20", "Wins by difficulty", "★☆☆ Easy")).toBe("0");
   });
 
   it("adds a Vegas group only once a Vegas game has been settled", () => {

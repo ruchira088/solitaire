@@ -5,6 +5,7 @@
 import { Challenge, parseChallenges } from "./challenges";
 import { GameState, parseGameState } from "./game";
 import { isDailyKey } from "./rng";
+import type { Difficulty } from "./difficulty";
 
 const GAME_KEY = "solitaire-game";
 const STATS_KEY = "solitaire-stats";
@@ -116,6 +117,12 @@ export interface Stats {
    *  money — and how many games it is over. */
   vegasBank: number;
   vegasGames: number;
+  /** Wins by how hard the deal was (difficulty.ts). Only wins whose deal had been
+   *  rated count — Vegas games and the odd deal won before the solver answered don't —
+   *  so these can sum to less than `won`. */
+  winsEasy: number;
+  winsMedium: number;
+  winsHard: number;
 }
 
 /** A bit over a year of history — comfortably more than the archive shows. */
@@ -144,6 +151,9 @@ const EMPTY_STATS: Stats = {
   dailyWonDays: [],
   vegasBank: 0,
   vegasGames: 0,
+  winsEasy: 0,
+  winsMedium: 0,
+  winsHard: 0,
 };
 
 /** Whole days from `a` to `b`, both YYYY-MM-DD. Parsed at UTC midnight so that a
@@ -222,6 +232,9 @@ export function loadStats(): Stats {
       : [],
     vegasBank: signed(d.vegasBank),
     vegasGames: count(d.vegasGames),
+    winsEasy: Math.min(count(d.winsEasy), won),
+    winsMedium: Math.min(count(d.winsMedium), won),
+    winsHard: Math.min(count(d.winsHard), won),
   };
 }
 
@@ -278,6 +291,8 @@ export function recordWin(game: {
    *  is about it being *today*. Only main.ts knows which case this is, so it says so
    *  rather than storage guessing from a date. */
   daily?: { key: string; extendsStreak: boolean };
+  /** How hard the deal was, if it had been rated. */
+  difficulty?: Difficulty | null;
 }): { stats: Stats; isRecord: boolean } {
   const s = loadStats();
   const isRecord = game.score > s.bestScore;
@@ -293,6 +308,9 @@ export function recordWin(game: {
   if (game.moves > 0 && (s.fewestMoves === 0 || game.moves < s.fewestMoves)) {
     s.fewestMoves = game.moves;
   }
+  if (game.difficulty === "easy") s.winsEasy += 1;
+  else if (game.difficulty === "medium") s.winsMedium += 1;
+  else if (game.difficulty === "hard") s.winsHard += 1;
   // A day's deal counts once, however often it is replayed — which is why this keys
   // off the date rather than off the win.
   const daily = game.daily;

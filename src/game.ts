@@ -635,6 +635,19 @@ export class Game {
 
   // ---- Undo / redo --------------------------------------------------------
 
+  /** Every position undo can reach, nearest first: entry `i` is where `i + 1` undos
+   *  would land. Whole `GameState`s (without history), so the solver can be asked
+   *  about each one under this game's rules. */
+  pastPositions(): GameState[] {
+    const rules = {
+      seed: this.seed,
+      drawCount: this.drawCount,
+      easy: this.easyEmptyStacks,
+      vegas: this.vegas,
+    };
+    return this.history.map((s) => ({ ...encodeSnapshot(s), ...rules })).reverse();
+  }
+
   canUndo(): boolean {
     return this.history.length > 0;
   }

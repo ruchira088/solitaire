@@ -61,6 +61,14 @@ describe("shareText", () => {
     );
   });
 
+  it("names the deal's difficulty in the title when it was rated", () => {
+    expect(shareText(win({ difficulty: "hard" })).split("\n")[0]).toBe("Solitaire · Deal UA2WB9 · ★★★ Hard");
+    expect(shareText(win({ daily: { key: "2026-08-10", streak: 4 }, difficulty: "easy" })).split("\n")[0]).toBe(
+      "Solitaire · Daily 2026-08-10 · ★☆☆ Easy",
+    );
+    expect(shareText(win({ difficulty: null })).split("\n")[0]).toBe("Solitaire · Deal UA2WB9");
+  });
+
   it("leaves the flame off a daily with no streak to show", () => {
     const text = shareText(win({ daily: { key: "2026-08-10", streak: 0 } }));
     expect(text).toContain("Daily 2026-08-10");
@@ -155,6 +163,9 @@ describe("boardLine", () => {
 
   it("carries the draw mode, since a score only compares within one", () => {
     expect(boardLine({ code: "DWLVHU", drawCount: 3 })).toBe("Deal DWLVHU · Draw 3");
+    expect(boardLine({ code: "DWLVHU", drawCount: 3, difficulty: "medium" })).toBe(
+      "Deal DWLVHU · Draw 3 · ★★☆ Medium",
+    );
   });
 
   it("names Vegas rules, another game again", () => {

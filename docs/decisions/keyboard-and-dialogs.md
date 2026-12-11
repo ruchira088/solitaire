@@ -46,9 +46,10 @@ The board is playable without a pointer, and the stats dialog is modal in fact r
   Restart, 📅, an archive day, a challenge and "Show a solution" all go through
   `confirmAbandon`, which asks only when `gameAtStake()` — a move made, not won, not a
   replay. `beginGame` is the wrong home: it also serves the win panel, the resume card
-  and Esc out of a replay, none of which abandon anything, and 🎲 and "Show a solution"
-  reach it only after a search, when a question would come out of nowhere. So they ask
-  *before* searching, and a search that then finds nothing leaves the board alone.
+  and Esc out of a replay, none of which abandon anything, and 🎲 reaches it only
+  after a search, when a question would come out of nowhere. So it asks *before*
+  searching, and a search that then finds nothing leaves the board alone. ("Show a
+  solution" has its line in hand before it is ever offered, so it confirms and plays.)
   Reset stats' click-twice arming was not reused: the slip being guarded against here
   includes a double-click, which sails through it. That is also why **Keep playing**
   takes the focus — a second `N`, Enter or Space must land safely.

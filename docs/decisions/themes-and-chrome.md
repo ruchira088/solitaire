@@ -55,9 +55,13 @@ What the theme registry owns, how the three on-board highlights stay distinguish
   worth knowing: headless Chrome reports a light scheme, so `shoot-screenshots.mjs`
   pins `colorScheme: "dark"` to keep every unthemed shot what it has always been; and
   the button shows 🌓 rather than a theme's icon while on Auto.
-- **The toast's one action button carries the dark palette.** The toast is dark in
+- **The toast's action buttons carry the dark palette.** The toast is dark in
   every theme, like the two panels, and a `.btn` inside it under a light theme came out
-  dark-on-dark — seen on a phone screenshot, not by any check.
+  dark-on-dark — seen on a phone screenshot, not by any check. Two at most (↶ Undo N,
+  ▶ See how), in one row, `nowrap` so a phone doesn't break a label in two.
+- **A toast message is a headline and a `.toast-more`**, and below 640px the second
+  half is hidden: the dead-board warning in full wrapped to five lines over the cards at
+  390px. The words stay in the DOM, so the live region still speaks them.
 - **Haptics ride on the sound toggle.** `haptics.ts`'s `buzz` is called from inside
   `sound.ts`'s play functions, gated on the same `enabled` flag, so no call site has to
   remember a second effect and 🔇 means "stop this device reacting". The pulses are a
