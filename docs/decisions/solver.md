@@ -139,6 +139,20 @@
   fast pass answers), the win panel and the shared text, and counted per tier in the
   stats. `difficulty.ts`, tested.
 
+- **What a player is shown is the line with its detours taken out** (`shortenLine`). A
+  depth-first search keeps whatever it tried first if the win turned up later, so its
+  line wanders: the replay once moved the same card back and forth, which reads as the
+  solver not knowing what it's doing. The pass drops steps greedily (one step; a card's
+  moves from one through a later one, so across-and-back goes as a pair, foundation
+  included; a stock lap that played nothing) and keeps a cut only if the rest still
+  plays legally and wins, so the result is never longer and is just as sound. Steps
+  are held by *card*, not source column, so a later move still means the same thing
+  once an earlier one is gone. Over the first 60 deals it cut 54% at Draw 1 and 55% at
+  Draw 3 (~290 → ~135 moves), ~7ms a line, worst 37ms. Not the *shortest* line: that's
+  a different search. Hints get it too, so a hint never points at a move the line later
+  walks back. The response's `moves` stays the raw length, because the ★ thresholds
+  were measured on it.
+
 - **"Show a solution" replays a line from the *deal*, and nothing it does counts.** The
   offer exists only beside a `solved` opening verdict, and that verdict carries the line
   (`wantLine`, the one asker that reads past `moves[0]`), so pressing it searches

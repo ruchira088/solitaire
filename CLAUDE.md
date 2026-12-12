@@ -181,6 +181,9 @@ logic, rendering, animation, and input kept cleanly separated.
   on its own worker, scheduled by `bumpBoard()`, the one place `boardVersion` moves.
   Dead → dead is silent; a skipped check takes it down.
 - **A hint is the first move of a line that wins, or it is nothing.**
+- **Hints and the replay use the line `shortenLine` cut down**: greedy, and a cut sticks
+  only if the rest still wins, so it's never longer and just as sound. `moves` (the ★
+  rating's input) stays the raw search length.
 - **A winnable deal is screened, not generated**, at the current draw count, and never
   under Vegas.
 - **"Could have been won" is a claim too**: the dead-board warning says it, and offers

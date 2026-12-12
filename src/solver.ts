@@ -192,6 +192,153 @@ export function toGameLine(state: GameState, moves: Move[]): GameMove[] | null {
   return game.isWon() ? line : null;
 }
 
+/** One step of a line, held by *which card* moves rather than which column it leaves.
+ *  Dropping an earlier step can leave a card somewhere else, and a step that names the
+ *  card still means the same thing from there; one that names a column doesn't. */
+type Step =
+  | { kind: "draw" }
+  | { kind: "recycle" }
+  | { kind: "waste"; to: number } // a column, or FOUNDATION
+  | { kind: "card"; card: number; to: number }; // from the tableau or a foundation
+const FOUNDATION = -1;
+
+function toStep(s: State, m: Move): Step {
+  switch (m.kind) {
+    case "draw":
+    case "recycle":
+      return { kind: m.kind };
+    case "wasteToTableau":
+      return { kind: "waste", to: m.col };
+    case "wasteToFoundation":
+      return { kind: "waste", to: FOUNDATION };
+    case "tableauToFoundation":
+      return { kind: "card", card: s.up[m.col][s.up[m.col].length - 1], to: FOUNDATION };
+    case "tableauToTableau":
+      return { kind: "card", card: s.up[m.from][s.up[m.from].length - m.count], to: m.to };
+    case "foundationToTableau":
+      return { kind: "card", card: m.suit * 13 + s.found[m.suit] - 1, to: m.col };
+  }
+}
+
+/** The move a step makes from this position, or null if it can't be made here. */
+function fromStep(s: State, step: Step): Move | null {
+  switch (step.kind) {
+    case "draw":
+      return s.stock.length ? step : null;
+    case "recycle":
+      return !s.stock.length && s.waste.length ? step : null;
+    case "waste": {
+      if (!s.waste.length) return null;
+      const card = s.waste[s.waste.length - 1];
+      if (step.to === FOUNDATION) {
+        return s.found[suitOf(card)] === rankOf(card) - 1 ? { kind: "wasteToFoundation" } : null;
+      }
+      return acceptsOnTableau(s.up[step.to], card) ? { kind: "wasteToTableau", col: step.to } : null;
+    }
+    case "card": {
+      const from = s.up.findIndex((col) => col.includes(step.card));
+      if (from < 0) {
+        // Back down off a foundation, if it's on top of one.
+        const suit = suitOf(step.card);
+        return step.to !== FOUNDATION &&
+          s.found[suit] === rankOf(step.card) &&
+          acceptsOnTableau(s.up[step.to], step.card)
+          ? { kind: "foundationToTableau", suit, col: step.to }
+          : null;
+      }
+      const col = s.up[from];
+      const at = col.indexOf(step.card);
+      if (step.to === FOUNDATION) {
+        return at === col.length - 1 && s.found[suitOf(step.card)] === rankOf(step.card) - 1
+          ? { kind: "tableauToFoundation", col: from }
+          : null;
+      }
+      if (step.to === from || !runStarts(col).includes(at)) return null;
+      if (!acceptsOnTableau(s.up[step.to], step.card)) return null;
+      return { kind: "tableauToTableau", from, to: step.to, count: col.length - at };
+    }
+  }
+}
+
+/** Play the steps not in `skip` from the start; the moves made, if they all go and win. */
+function replaySteps(start: GameState, steps: Step[], skip: Set<number>): Move[] | null {
+  const s = toState(start);
+  const moves: Move[] = [];
+  for (let i = 0; i < steps.length; i++) {
+    if (skip.has(i)) continue;
+    const move = fromStep(s, steps[i]);
+    if (!move) return null;
+    apply(s, move);
+    moves.push(move);
+  }
+  return isWon(s) ? moves : null;
+}
+
+/** Take the detours out of a winning line.
+ *
+ *  A depth-first search keeps whatever it tried first if the win came later, so its
+ *  line wanders: a card goes onto one column and later moves on to another, or goes
+ *  across and straight back. Shown to a player, that reads as the solver not knowing
+ *  what it's doing. This drops steps greedily — one at a time, then a card's run of
+ *  moves from one of them through a later one — keeping a cut only if what's left still
+ *  plays out legally and wins. So the result is never worse than the input, and is
+ *  just as much a winning line. Not the *shortest* line: that's a different search. */
+export function shortenLine(state: GameState, moves: Move[]): Move[] {
+  let line = moves;
+  let steps = toSteps(state, line);
+  // A cut can make an earlier step droppable too, so passes repeat until one cuts nothing.
+  for (let cut = true; cut; ) {
+    cut = false;
+    const attempt = (skip: Set<number>): boolean => {
+      const shorter = replaySteps(state, steps, skip);
+      if (!shorter) return false;
+      line = shorter;
+      steps = toSteps(state, line);
+      return (cut = true);
+    };
+    for (let i = 0; i < steps.length; i++) {
+      if (attempt(new Set([i]))) {
+        i--; // step i is now the one after it
+        continue;
+      }
+      const step = steps[i];
+      if (step.kind === "recycle") {
+        // A whole lap of the stock that played nothing from it: its draws and the
+        // recycle that ends it, with whatever happened on the table in between kept.
+        const lap = new Set([i]);
+        for (let j = i - 1; j >= 0 && steps[j].kind !== "recycle"; j--) {
+          if (steps[j].kind === "draw") lap.add(j);
+        }
+        if (attempt(lap)) i--;
+        continue;
+      }
+      if (step.kind !== "card") continue;
+      // The same card's moves from i through each later one, dropped together: across
+      // and back, or a lap through several columns that ends where it began.
+      const skip = new Set([i]);
+      for (let j = i + 1; j < steps.length; j++) {
+        const later = steps[j];
+        if (later.kind !== "card" || later.card !== step.card) continue;
+        skip.add(j);
+        if (attempt(new Set(skip))) {
+          i--;
+          break;
+        }
+      }
+    }
+  }
+  return line;
+}
+
+function toSteps(start: GameState, line: Move[]): Step[] {
+  const s = toState(start);
+  return line.map((m) => {
+    const step = toStep(s, m);
+    apply(s, m);
+    return step;
+  });
+}
+
 function toState(g: GameState): State {
   const found = [0, 0, 0, 0];
   for (const pile of g.foundations) {

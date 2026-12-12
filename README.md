@@ -45,7 +45,7 @@ with smooth, physics-flavoured animations throughout. Zero runtime dependencies.
   **bank** across games lives in the statistics.
 - ▶️ **Watch it solved** — when the warning says a board is dead, it offers to **show
   a solution**: the deal is dealt again and the solver plays a winning line out, move
-  by move, so you can see where the game turned. `Esc` stops it and hands you the
+  by move, with its detours trimmed, so you can see where the game turned. `Esc` stops it and hands you the
   same deal, fresh. Nothing it does counts as your game.
 - 🥊 **Challenges kept** — every challenge link you open is filed in the statistics
   dialog with the score to beat, a **Play** button, and a ✓ once you've beaten it.

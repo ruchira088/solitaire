@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { Game, GameState } from "./game";
-import { canAnalyse, legalMoves, Move, solve, toGameLine, toGameMove } from "./solver";
+import { canAnalyse, legalMoves, Move, shortenLine, solve, toGameLine, toGameMove } from "./solver";
 
 const UP = 52;
 const [S, H, D, C] = [0, 1, 2, 3];
@@ -460,5 +460,76 @@ describe("the whole line, in the game's terms", () => {
   it("is null for a line the game refuses", () => {
     const { opening } = solvedDeal();
     expect(toGameLine(opening, [{ kind: "foundationToTableau", suit: 0, col: 0 }])).toBeNull();
+  });
+});
+
+describe("taking the detours out of a winning line", () => {
+  it("drops a card's trip across the table that it didn't need", () => {
+    // Q♣ goes onto K♥, then onto K♦, then home — when it could have gone home at once.
+    const st = state({
+      foundations: [home(S, 13), home(H, 12), home(D, 12), home(C, 11)],
+      tableau: [[up(H, 13)], [up(C, 12)], [up(D, 13)], [up(C, 13)], [], [], []],
+    });
+    const line: Move[] = [
+      { kind: "tableauToTableau", from: 1, to: 0, count: 1 },
+      { kind: "tableauToTableau", from: 0, to: 2, count: 1 },
+      { kind: "tableauToFoundation", col: 2 },
+      { kind: "tableauToFoundation", col: 0 },
+      { kind: "tableauToFoundation", col: 2 },
+      { kind: "tableauToFoundation", col: 3 },
+    ];
+    expect(toGameLine(st, line)).not.toBeNull();
+    expect(shortenLine(st, line)).toEqual([
+      { kind: "tableauToFoundation", col: 1 },
+      { kind: "tableauToFoundation", col: 0 },
+      { kind: "tableauToFoundation", col: 2 },
+      { kind: "tableauToFoundation", col: 3 },
+    ]);
+  });
+
+  it("drops a card that goes down off a foundation and straight back", () => {
+    const st = state({ foundations: [home(S, 13), home(H, 13), home(D, 13), home(C, 13)] });
+    const line: Move[] = [
+      { kind: "foundationToTableau", suit: C, col: 0 },
+      { kind: "tableauToFoundation", col: 0 },
+    ];
+    expect(shortenLine(st, line)).toEqual([]);
+  });
+
+  it("drops a lap of the stock that played nothing from it", () => {
+    const st = state({
+      foundations: [home(S, 13), home(H, 13), home(D, 13), home(C, 12)],
+      stock: [dn(C, 13)],
+    });
+    const line: Move[] = [
+      { kind: "draw" },
+      { kind: "recycle" },
+      { kind: "draw" },
+      { kind: "wasteToFoundation" },
+    ];
+    expect(shortenLine(st, line)).toEqual([{ kind: "draw" }, { kind: "wasteToFoundation" }]);
+  });
+
+  it("keeps every move a win needs", () => {
+    const st = state({
+      foundations: [home(S, 13), home(H, 13), home(D, 13), home(C, 12)],
+      tableau: [[up(C, 13)], [], [], [], [], [], []],
+    });
+    const line: Move[] = [{ kind: "tableauToFoundation", col: 0 }];
+    expect(shortenLine(st, line)).toEqual(line);
+  });
+
+  it("leaves real deals' lines shorter and still winning", () => {
+    let cut = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const opening = new Game(1, seed).serialize();
+      const r = solve(opening, { maxNodes: 200_000 });
+      if (r.outcome !== "solved") continue;
+      const shorter = shortenLine(opening, r.moves);
+      expect(shorter.length).toBeLessThanOrEqual(r.moves.length);
+      expect(toGameLine(opening, shorter)).not.toBeNull();
+      cut += r.moves.length - shorter.length;
+    }
+    expect(cut).toBeGreaterThan(0);
   });
 });
