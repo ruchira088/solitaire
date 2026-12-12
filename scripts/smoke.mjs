@@ -617,9 +617,12 @@ try {
   }));
   check("a Vegas link plays under Vegas, showing the stake",
     vegas.label === "Vegas" && vegas.score === "−$52" && /vegas=1/.test(page.url()), JSON.stringify(vegas));
+  check("no ★ rating under Vegas", await page.isHidden("#brand-deal"));
   await page.keyboard.press("v");
   check("V turns it off before the first move",
     (await page.textContent("#stat-score-label")) === "Score" && !/vegas=/.test(page.url()), page.url());
+  check("the ★ rating comes back with Vegas off",
+    await page.waitForSelector("#brand-deal:not([hidden])", { timeout: 5000 }).then(() => true, () => false));
   await page.evaluate(() => localStorage.removeItem("solitaire-vegas"));
 
   // ---- auto-complete, and undo pressed into it ------------------------------
@@ -669,6 +672,9 @@ try {
   check("the win panel says how hard the deal was",
     (await page.textContent("#win-difficulty")) === "★★☆ Medium deal" && (await page.isVisible("#win-difficulty")),
     await page.textContent("#win-difficulty"));
+  check("the toolbar showed the same rating during play",
+    (await page.textContent("#brand-deal")) === "★★☆ Medium deal" && (await page.isVisible("#brand-deal")),
+    await page.textContent("#brand-deal"));
 
   // ---- offline ----
   // The worker registering is the load-bearing bit: register() rejects silently in the

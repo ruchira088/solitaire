@@ -135,9 +135,11 @@
   2M nodes and ~2.5s, so the rating deliberately doesn't wait for the deep pass —
   "hard" is an honest reading of "the solver couldn't crack it quickly", and the rating
   makes no claim about winnability. Not under Vegas (the search recycles freely, so it
-  rated a different game). Shown on the challenge card (late: it fills in when the
-  fast pass answers), the win panel and the shared text, and counted per tier in the
-  stats. `difficulty.ts`, tested.
+  rated a different game). Shown under the toolbar's title while playing, on the
+  challenge card (both late: they fill in when the fast pass answers), the win panel
+  and the shared text, and counted per tier in the stats. The toolbar's copy is under
+  the title, not a fourth stat: a stat cost ~67px, which left 1280 no slack once the
+  clock and score grew and wrapped every width from 1340 to 1500 with the icons on. `difficulty.ts`, tested.
 
 - **What a player is shown is the line with its detours taken out** (`shortenLine`). A
   depth-first search keeps whatever it tried first if the win turned up later, so its

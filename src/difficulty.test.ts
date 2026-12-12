@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { difficultyLabel, rateDeal } from "./difficulty";
+import { difficultyLabel, difficultyName, difficultyStars, rateDeal } from "./difficulty";
 
 describe("rateDeal", () => {
   it("calls a straight walk to the win easy", () => {
@@ -28,5 +28,13 @@ describe("difficultyLabel", () => {
     expect(difficultyLabel("easy")).toBe("★☆☆ Easy");
     expect(difficultyLabel("medium")).toBe("★★☆ Medium");
     expect(difficultyLabel("hard")).toBe("★★★ Hard");
+  });
+});
+
+describe("the stars and the name, apart", () => {
+  it("are the two halves of the label", () => {
+    for (const d of ["easy", "medium", "hard"] as const) {
+      expect(`${difficultyStars(d)} ${difficultyName(d)}`).toBe(difficultyLabel(d));
+    }
   });
 });

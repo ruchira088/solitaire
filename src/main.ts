@@ -77,7 +77,7 @@ import { Command, keyCommand } from "./keyboard";
 import { DeadCheck } from "./deadCheck";
 import { Deal, OpeningCheck } from "./openingCheck";
 import { RewindCheck, RewindResponse } from "./rewind";
-import { Difficulty, rateDeal } from "./difficulty";
+import { Difficulty, difficultyName, difficultyStars, rateDeal } from "./difficulty";
 import { Replay } from "./replay";
 import { ConfirmDialog } from "./confirmDialog";
 import { ARCHIVE_WINDOW, StatsDialog } from "./statsDialog";
@@ -247,6 +247,9 @@ const el = {
   moves: document.getElementById("stat-moves") as HTMLElement,
   score: document.getElementById("stat-score") as HTMLElement,
   scoreLabel: document.getElementById("stat-score-label") as HTMLElement,
+  deal: document.getElementById("brand-deal") as HTMLElement,
+  dealStars: document.getElementById("brand-deal-stars") as HTMLElement,
+  dealName: document.getElementById("brand-deal-name") as HTMLElement,
   restart: document.getElementById("btn-restart") as HTMLButtonElement,
   hint: document.getElementById("btn-hint") as HTMLButtonElement,
   winnable: document.getElementById("btn-winnable") as HTMLButtonElement,
@@ -296,12 +299,25 @@ function updateStats(): void {
   // rather than a new one — the toolbar has no width for a fourth stat.
   el.scoreLabel.textContent = game.vegas ? "Vegas" : "Score";
   el.score.textContent = game.vegas ? fmtDollars(game.vegasDollars()) : String(game.score);
+  showDifficulty();
   // Disabled, not merely ignored: a button that looks live and does nothing is how a
   // player finds the guard in the first place.
   el.undo.disabled = !game.canUndo() || boardBusy();
   el.redo.disabled = !game.canRedo() || boardBusy();
   el.addStack.disabled = boardBusy() || game.spares.length >= MAX_SPARES;
   el.home.disabled = boardBusy() || !game.autoCompleteSource();
+}
+
+/** The deal's ★ rating under the title, once the fast pass has rated it. Nothing
+ *  while it's still being searched, under Vegas, or for a deal proved dead from the
+ *  start: blank says "no rating", where a placeholder would read as one. */
+function showDifficulty(): void {
+  const d = currentDifficulty();
+  el.deal.hidden = !d;
+  if (!d || el.dealStars.textContent === difficultyStars(d)) return;
+  el.dealStars.textContent = difficultyStars(d);
+  el.dealName.textContent = `${difficultyName(d)} deal`;
+  setTip(el.deal, `${difficultyName(d)} deal — rated by how hard the solver found it`);
 }
 
 // ---- Game loop -------------------------------------------------------------
@@ -1036,6 +1052,7 @@ const openingCheck = new OpeningCheck({
     // The warning, if it's up and has the toast, now knows which kind of dead it is.
     refreshDeadToast();
     showChallengeBoard(); // the challenge card names the deal's difficulty once known
+    showDifficulty(); // and so does the toolbar
   },
 });
 

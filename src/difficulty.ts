@@ -40,6 +40,9 @@ export function rateDeal(s: OpeningSearch): Difficulty | null {
 const STARS: Record<Difficulty, string> = { easy: "★☆☆", medium: "★★☆", hard: "★★★" };
 const NAMES: Record<Difficulty, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
+export const difficultyStars = (d: Difficulty): string => STARS[d];
+export const difficultyName = (d: Difficulty): string => NAMES[d];
+
 /** "★★☆ Medium" — the stars carry it at a glance, the word for a screen reader. */
 export function difficultyLabel(d: Difficulty): string {
   return `${STARS[d]} ${NAMES[d]}`;
