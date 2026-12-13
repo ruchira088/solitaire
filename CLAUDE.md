@@ -30,7 +30,7 @@ package also needs a label there.
 Dependabot groups minor/patch bumps per ecosystem and leaves majors ungrouped, on
 purpose; its branches stop before deploy. `cdk-deploy`'s `aws-cdk-lib` bundles its own
 dependencies (`npm update aws-cdk-lib` is the lever, not `overrides`), and
-`react-app-cdk-deploy` is a git dependency on a moving `#v1` tag with npm 12 gates
+`react-app-cdk-deploy` is a git dependency on a moving `#v2` tag with npm 12 gates
 keyed on the resolved commit. → [dependencies](docs/decisions/dependencies.md)
 
 ## Commands
