@@ -16,7 +16,7 @@ decision, not a detail.** Everything installed is dev/build tooling:
 | --- | --- | --- |
 | `typescript` | `^7.0.2` | strict-mode checking (`npm run typecheck`) and the `tsc` step ahead of `vite build` |
 | `vite` | `^8.3.0` | dev server + production bundle; `preview` serves `dist/` for the smoke test |
-| `vitest` | `^5.0.0` | the pure-logic suite (`npm test`). Its `engines` field sets the **Node 22.12+** floor (`.nvmrc` pins 24) |
+| `vitest` | `^5.0.0` | the pure-logic suite (`npm test`). Its `engines` field sets the **Node 22.12+** floor (`.nvmrc` pins 26) |
 | `@vitest/coverage-v8` | `^5.0.5` | `npm run test:coverage` — a report, not a gate. Pins Vitest's exact version as a peer, so the two move together |
 | `svgo` | `^4.1.0` | one-off pip/ace face optimisation (`npm run cards:optimize`) |
 | `oxlint` | `^1.82.0` | linting (`npm run lint`). **Not ESLint on purpose** — `typescript-eslint` refuses TypeScript 7 (typescript-eslint#10940) |

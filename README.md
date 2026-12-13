@@ -255,7 +255,7 @@ the transport.
 
 ## Getting started
 
-Requires **Node 22.12+** (Vitest 5 — Vite 8 alone would still run on 20.19+); `.nvmrc` pins 24.
+Requires **Node 22.12+** (Vitest 5 — Vite 8 alone would still run on 20.19+); `.nvmrc` pins 26.
 
 ```bash
 npm install      # dev tooling only — Vite, TypeScript, Vitest (+ coverage), oxlint, SVGO, playwright-core
@@ -482,7 +482,7 @@ playbooks/                             Ansible: zip → upload to S3
   s3-upload.yml
   github-release.yml
   tasks/{git-info,install-dependencies}.yml
-.nvmrc                                 Node 24
+.nvmrc                                 Node 26
 ```
 
 ### Configuration
