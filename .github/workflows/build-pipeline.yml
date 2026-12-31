@@ -240,7 +240,9 @@ jobs:
     needs:
       - upload-bundle
 
-    environment: Staging
+    environment:
+      name: Staging
+      url: https://staging.solitaire.ruchij.com
 
     if: github.ref == 'refs/heads/main'
 
@@ -302,7 +304,9 @@ jobs:
     needs:
       - deploy-to-staging
 
-    environment: Production
+    environment:
+      name: Production
+      url: https://solitaire.ruchij.com
 
     if: github.ref == 'refs/heads/main'
 
